@@ -1942,6 +1942,7 @@ function $(id){ return document.getElementById(id); }
 
 var state={ registros:[], config:Object.assign({},DEFAULT_CONFIG), assinaturaImg:"", currentOcorrenciaId:"", mes:1, ano:2026, checklist:{}, user:null };
 var form={ data:"", hora:"", km:"", local:"" };
+var horaEditada=false; var ultimaHoraAuto="";
 var editingRecordId=null;
 var headerCollapsed=false;
 var tab="checklist";
@@ -2074,6 +2075,7 @@ function updateDataBounds(){
 }
 function applyFormValues(f){
   form={ data:f.data, hora:f.hora, km:f.km, local:f.local };
+  ultimaHoraAuto=f.hora; horaEditada=false;
   $("fData").value=f.data;
   $("fHora").value=f.hora;
   $("fKm").value=f.km;
@@ -2117,6 +2119,17 @@ function preparar(regs,cfg,ocurId,m,a){
   applyFormValues(prepararFormulario(regs,cfg,ocurId,m,a));
   atualizarSugestoesDestino(regs, ocurId);
   updateActionButtons();
+}
+function atualizarHoraAuto(){
+  // Mantém a Hora do formulário no horário atual enquanto o usuário não editar o campo
+  var el=$("fHora");
+  if(!el || horaEditada || document.activeElement===el) return;
+  if(form.hora!==ultimaHoraAuto) return;
+  var h=horaAtual();
+  if(h===form.hora) return;
+  form.hora=h;
+  el.value=h;
+  ultimaHoraAuto=h;
 }
 function renderDerived(){ renderHistorico(); renderResumo(); renderMensal(); updateFinalizarButton(); }
 
@@ -3664,7 +3677,7 @@ function wireEvents(){
   });
 
   $("fData").addEventListener("input",function(e){ form.data=e.target.value; });
-  $("fHora").addEventListener("input",function(e){ form.hora=e.target.value; setAlert("hora",false); });
+  $("fHora").addEventListener("input",function(e){ form.hora=e.target.value; horaEditada=true; setAlert("hora",false); });
   $("fKm").addEventListener("input",function(e){ form.km=e.target.value; setAlert("km",false); });
   
   $("fLocal").addEventListener("input",function(e){ 
@@ -3842,8 +3855,15 @@ function init(){
   state.config=store.config;
   state.assinaturaImg=store.assinaturaImg;
   state.currentOcorrenciaId=store.currentOcorrenciaId;
-  state.mes=store.mes;
-  state.ano=store.ano;
+  var agora=new Date();
+  if(store.mes!==agora.getMonth()+1 || store.ano!==agora.getFullYear()){
+    // Abre sempre no mês/ano atual, para a Data do plantão sair atualizada
+    state.mes=agora.getMonth()+1;
+    state.ano=agora.getFullYear();
+  }else{
+    state.mes=store.mes;
+    state.ano=store.ano;
+  }
   state.checklist=store.checklist || {};
   if (state.checklist.abastecimentoAtivo === undefined) state.checklist.abastecimentoAtivo = true;
   
@@ -3863,6 +3883,8 @@ function init(){
   setEditingVisual(false);
 
   preparar(state.registros,state.config,state.currentOcorrenciaId,state.mes,state.ano);
+  syncPeriodo();
+  setInterval(atualizarHoraAuto,60000);
   renderHistorico();
   renderResumo();
   renderMensal();
