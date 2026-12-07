@@ -1453,19 +1453,19 @@ function buildWhatsAppText(registros, cfg, platform) {
 function buildSingleOcorrenciaText(grupo, cfg) {
   var texto = "*RELATÓRIO DESLOCAMENTO (INDIVIDUAL)*\n\n";
   texto += "CONDUTOR: " + ((grupo.condutor || cfg.condutor || "").toUpperCase()) + "\n";
-  texto += "UNIDADE: " + ((cfg.unidade || "").toUpperCase()) + " VTR: " + (cfg.ambulancia || "").toUpperCase() + "\n";
+  texto += "UNIDADE: " + ((cfg.unidade || "\n").toUpperCase()) + " VTR: " + (cfg.ambulancia || "").toUpperCase() + "\n";
   
   var kmTopo = cfg.kmInicial || "-";
   
   texto += "KM: " + kmTopo + " PLACA - " + (cfg.placa || "").toUpperCase() + "\n";
-  texto += "-----------------------------------\n";
+  texto += "----------------------------------------\n";
   texto += "DATA: " + formatDateBR(grupo.data) + " | TURNO: " + grupo.shift + "\n\n";
 
   grupo.timeline.forEach(function(l){
     texto += l.tag + ": " + l.local + " H: " + l.hora + " KM: " + l.km + "\n";
   });
 
-  texto += "-----------------------------------\n";
+  texto += "----------------------------------------\n";
   texto += "KM RODADO: " + grupo.kmRodado.toFixed(1) + " km\n";
   return texto;
 }
