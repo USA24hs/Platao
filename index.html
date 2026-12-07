@@ -1450,22 +1450,28 @@ function buildWhatsAppText(registros, cfg, platform) {
   return texto;
 }
 
+// Nome da empresa exibido na linha VTR do relatório individual — altere aqui se necessário
+var NOME_EMPRESA = "SÓ SAÚDE";
+
 function buildSingleOcorrenciaText(grupo, cfg) {
   var texto = "*RELATÓRIO DESLOCAMENTO (INDIVIDUAL)*\n\n";
   texto += "CONDUTOR: " + ((grupo.condutor || cfg.condutor || "").toUpperCase()) + "\n";
-  texto += "UNIDADE: " + ((cfg.unidade || "\n").toUpperCase()) + " VTR: " + (cfg.ambulancia || "").toUpperCase() + "\n";
-  
-  var kmTopo = cfg.kmInicial || "-";
-  
+  texto += "UNIDADE: " + ((cfg.unidade || "").toUpperCase()) + "\n";
+  texto += "VTR: " + (cfg.ambulancia || "").toUpperCase() + " | " + NOME_EMPRESA + "\n";
+
+  var kmTopo = (grupo.timeline && grupo.timeline.length && grupo.timeline[0].km)
+    ? grupo.timeline[0].km
+    : (cfg.kmInicial || "-");
+
   texto += "KM: " + kmTopo + " PLACA - " + (cfg.placa || "").toUpperCase() + "\n";
-  texto += "----------------------------------------\n";
+  texto += "--------------------------------------------------\n";
   texto += "DATA: " + formatDateBR(grupo.data) + " | TURNO: " + grupo.shift + "\n\n";
 
   grupo.timeline.forEach(function(l){
     texto += l.tag + ": " + l.local + " H: " + l.hora + " KM: " + l.km + "\n";
   });
 
-  texto += "----------------------------------------\n";
+  texto += "--------------------------------------------------\n";
   texto += "KM RODADO: " + grupo.kmRodado.toFixed(1) + " km\n";
   return texto;
 }
