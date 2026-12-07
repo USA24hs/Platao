@@ -445,6 +445,12 @@ html[data-theme="dark"] #ovTurno .dlg-head h3{color:#fde047}
 .perm-full { width: 100%; font-size: 0.7rem; font-weight: 700; color: var(--muted-foreground); }
 html[data-theme="dark"] .perm-chip.on { background: rgba(21,128,61,.45); color: #86efac; }
 html[data-theme="dark"] .perm-chip.off { background: rgba(100,116,139,.25); }
+.fs-actions { display: flex; align-items: center; gap: .4rem; }
+.btn-finalizar { background: #fff7ed; color: #9a3412; border: 1px solid #fdba74; font-size: .78rem; font-weight: 800; padding: 0 .8rem; height: 2.4rem; white-space: nowrap; }
+html[data-theme="dark"] .btn-finalizar { background: rgba(154,52,18,.35); color: #fdba74; border-color: rgba(253,186,116,.4); }
+.btn-reabrir { background: #f0fdf4; color: #15803d; border: 1px solid #86efac; font-size: .78rem; font-weight: 800; padding: 0 .8rem; height: 2.4rem; white-space: nowrap; }
+html[data-theme="dark"] .btn-reabrir { background: rgba(21,128,61,.4); color: #86efac; border-color: rgba(134,239,172,.4); }
+.btn-finalizar:disabled, .btn-reabrir:disabled { opacity: .55; cursor: not-allowed; }
 </style>
 </head>
 <body>
@@ -529,7 +535,10 @@ html[data-theme="dark"] .perm-chip.off { background: rgba(100,116,139,.25); }
     <section class="form-section" aria-label="Registrar deslocamento">
       <div class="fs-head">
         <h2 class="fs-title" id="fsTitle">➕ Novo Deslocamento</h2>
-        <button class="btn btn-plus" id="btnNovo" aria-label="Iniciar novo deslocamento ou cancelar edição" title="Iniciar novo deslocamento / cancelar edição">➕</button>
+        <div class="fs-actions">
+          <button class="btn btn-finalizar" id="btnFinalizar" aria-label="Finalizar plantão" title="Finalizar o plantão escolhido e bloquear os registros">🏁 Finalizar Plantão</button>
+          <button class="btn btn-plus" id="btnNovo" aria-label="Iniciar novo deslocamento ou cancelar edição" title="Iniciar novo deslocamento / cancelar edição">➕</button>
+        </div>
       </div>
       <div class="badges" id="formBadges"></div>
       <div class="form-grid">
@@ -913,7 +922,9 @@ var DEFAULT_CONFIG = {
   o2Fixo: "150%",
   abastecimento: "75% (3/4)",
   nomeLegivel: "Anderson Martins",
-  observacao: ""
+  observacao: "",
+  plantaoFinalizado: false,
+  plantaoFinalizadoEm: ""
 };
 
 var CHECKLIST_ITENS_ESQ = [
@@ -2101,13 +2112,20 @@ function preparar(regs,cfg,ocurId,m,a){
   atualizarSugestoesDestino(regs, ocurId);
   updateActionButtons();
 }
-function renderDerived(){ renderHistorico(); renderResumo(); renderMensal(); }
+function renderDerived(){ renderHistorico(); renderResumo(); renderMensal(); updateFinalizarButton(); }
 
 function updateActionButtons(){
   var btnSaida = $("btnSaida");
   var btnChegada = $("btnChegada");
   var btnBase = $("btnBase");
   if(!btnSaida || !btnChegada || !btnBase) return;
+
+  if(plantaoBloqueado()){
+    btnSaida.disabled = true;
+    btnChegada.disabled = true;
+    btnBase.disabled = true;
+    return;
+  }
 
   if(editingRecordId){
     btnSaida.disabled = false;
@@ -2138,7 +2156,16 @@ function updateActionButtons(){
 }
 
 function handleConfigChange(field,value){
+  var plantaoAnterior=state.config.plantao;
   state.config[field]=value;
+  if(field==="plantao" && plantaoAnterior!==value && state.config.plantaoFinalizado){
+    state.config.plantaoFinalizado=false;
+    state.config.plantaoFinalizadoEm="";
+    showTopAlert("🆕 Novo plantão escolhido: "+value+". Registros desbloqueados — finalize ao encerrar este plantão.");
+    updateFinalizarButton();
+    updateActionButtons();
+    renderHistorico();
+  }
   save();
   updateFormBadges();
 
@@ -2188,6 +2215,10 @@ function handleMesAnoChange(novoMes,novoAno){
 }
 
 function handleNovoDeslocamento(){
+  if(plantaoBloqueado()){
+    toast.warning("🔒 Plantão finalizado. Reabra o plantão para iniciar novos deslocamentos.");
+    return;
+  }
   if(editingRecordId) toast.warning("Edição cancelada.");
   showTopAlert("⚠️ NOVO PLANTÃO ATUALIZAR OS DADOS DA VTR 🚑 E UNIDADE");
   
@@ -2203,8 +2234,90 @@ function handleNovoDeslocamento(){
   switchTab("plantao");
 }
 
+function plantaoBloqueado(){ return !!state.config.plantaoFinalizado; }
+function isAdminUser(){ return !!(state.user && state.user.role === "admin"); }
+
+function updateFinalizarButton(){
+  var b=$("btnFinalizar"); if(!b) return;
+  if($("btnNovo")) $("btnNovo").disabled = plantaoBloqueado();
+  if(plantaoBloqueado()){
+    if(isAdminUser()){
+      b.disabled=false;
+      b.textContent="🔓 Reabrir Plantão";
+      b.className="btn btn-reabrir";
+      b.title="Reabrir o plantão para corrigir registros (somente administrador)";
+      b.setAttribute("aria-label","Reabrir plantão (administrador)");
+    }else{
+      b.disabled=true;
+      b.textContent="🔒 Plantão Finalizado";
+      b.className="btn btn-finalizar";
+      b.title="Plantão finalizado. Solicite ao administrador para reabrir.";
+      b.setAttribute("aria-label","Plantão finalizado");
+    }
+  }else{
+    b.disabled=false;
+    b.textContent="🏁 Finalizar Plantão";
+    b.className="btn btn-finalizar";
+    b.title="Finalizar o plantão escolhido e bloquear os registros";
+    b.setAttribute("aria-label","Finalizar plantão");
+  }
+}
+
+window.finalizarPlantao = function(){
+  if(plantaoBloqueado()){
+    if(!isAdminUser()){
+      toast.warning("🔒 Apenas o administrador pode reabrir o plantão.");
+      return;
+    }
+    showConfirm({
+      icon:"🔓",
+      title:"Reabrir Plantão",
+      message:"Reabrir o plantão liberará novamente a <strong>edição e exclusão</strong> dos registros para correção de erros de digitação. Deseja continuar?",
+      okText:"🔓 Reabrir",
+      cancelText:"Cancelar",
+      okClass:"btn-chegada",
+      onConfirm:function(){
+        state.config.plantaoFinalizado=false;
+        state.config.plantaoFinalizadoEm="";
+        save(true);
+        updateFinalizarButton();
+        updateActionButtons();
+        renderHistorico();
+        showTopAlert("🔓 Plantão reaberto — correções liberadas. Finalize novamente ao encerrar.");
+        toast.success("🔓 Plantão reaberto pelo administrador.");
+      }
+    });
+    return;
+  }
+  var grupos=agruparPorOcorrencia(filterByMonth(state.registros,state.mes,state.ano));
+  var totalKm=grupos.reduce(function(acc,g){ return acc+(g.kmRodado||0); },0);
+  showConfirm({
+    icon:"🏁",
+    title:"Finalizar Plantão",
+    message:"O plantão <strong>"+escapeHtml(state.config.plantao||"atual")+"</strong> será finalizado e os registros ficarão <strong>bloqueados para edição e exclusão</strong>.<br><br>Resumo do mês: <strong>"+grupos.length+" ocorrência(s)</strong> • <strong>"+totalKm.toFixed(1)+" km rodados</strong>.<br><br>Ao escolher outro plantão (SD/SN/DN) o novo plantão já começa aberto. O administrador pode reabrir quando precisar.",
+    okText:"🏁 Finalizar",
+    cancelText:"Voltar",
+    okClass:"btn-base",
+    onConfirm:function(){
+      if(editingRecordId){ handleNovoDeslocamento(); }
+      state.config.plantaoFinalizado=true;
+      state.config.plantaoFinalizadoEm=dataHoraAgoraBR();
+      save(true);
+      updateFinalizarButton();
+      updateActionButtons();
+      renderHistorico();
+      showTopAlert("🔒 Plantão finalizado em "+state.config.plantaoFinalizadoEm+" — registros bloqueados.");
+      toast.success("🏁 Plantão finalizado. Registros bloqueados.");
+    }
+  });
+};
+
 function handleRegistrar(tipo){
   try{
+    if(plantaoBloqueado()){
+      toast.warning("🔒 Plantão finalizado. Reabra o plantão para registrar novos deslocamentos.");
+      return;
+    }
     if(!editingRecordId){
       var ultimoDaOc=getUltimoDaOcorrencia(state.registros,state.currentOcorrenciaId);
       var erroSeq=validarSequencia(tipo,ultimoDaOc);
@@ -2226,6 +2339,11 @@ function handleRegistrar(tipo){
         if(!isNaN(kmAtual) && !isNaN(kmSaida) && kmAtual<kmSaida){
           setAlert("km",true);
           toast.warning("🛞 KM "+kmAtual+" é menor que o KM da saída ("+kmSaida+"). Confira o odômetro.");
+          return;
+        }
+        if(!isNaN(kmAtual) && !isNaN(kmSaida) && kmAtual===kmSaida){
+          setAlert("km",true);
+          toast.warning("🛞 KM de chegada ("+kmAtual+") não pode ser igual ao KM de saída ("+kmSaida+"). O veículo rodou entre a saída e a chegada — confira o odômetro.");
           return;
         }
         if(origemSaida && destinoChegada && origemSaida===destinoChegada && kmAtual!==kmSaida){
@@ -2424,8 +2542,8 @@ function executarRegistro(tipo){
 function handleEditar(ocorrenciaId){
   var rec=state.registros.find(function(r){ return r.ocorrenciaId===ocorrenciaId; });
   if(!rec) return;
-  if(!isRecordDeletable(rec.data,rec.shift)){
-    toast.warning("🔒 Plantão encerrado. Não é possível editar.");
+  if(plantaoBloqueado()){
+    toast.warning("🔒 Plantão finalizado. Solicite ao administrador reabrir o plantão para corrigir.");
     return;
   }
   editingRecordId=rec.id;
@@ -2445,8 +2563,8 @@ function handleEditar(ocorrenciaId){
 function handleExcluir(ocorrenciaId){
   var rec=state.registros.find(function(r){ return r.ocorrenciaId===ocorrenciaId; });
   if(!rec) return;
-  if(!isRecordDeletable(rec.data,rec.shift)){
-    toast.warning("🔒 Plantão encerrado. Não é possível excluir.");
+  if(plantaoBloqueado()){
+    toast.warning("🔒 Plantão finalizado. Solicite ao administrador reabrir o plantão para excluir.");
     return;
   }
   confirmExcluir={ open:true, id:ocorrenciaId };
@@ -2783,7 +2901,8 @@ function renderHistorico(){
     var dataInicio=formatDateBR(g.data);
     var dataFim=formatDateBR(g.dataFim);
     var tituloData = dataInicio===dataFim ? ("DATA: "+dataInicio) : ("INÍCIO: "+dataInicio+" • FIM: "+dataFim);
-    var podeDel=isRecordDeletable(g.data,g.shift);
+    var podeDel=!plantaoBloqueado();
+    var bloqueioMsg="Plantão finalizado — reabra para editar/excluir";
     
     var reversedTimeline = g.timeline.slice().reverse();
     
@@ -2804,11 +2923,11 @@ function renderHistorico(){
       '</div>'+
       '<div class="fh-actions">'+
       '<button class="mini-btn share" data-action="compartilhar-oc" data-id="'+escapeHtml(g.ocorrenciaId)+'" aria-label="Copiar ou compartilhar dados da ocorrência" title="Copiar/Compartilhar Dados">📋</button>'+
-      '<button class="mini-btn edit" data-action="editar" data-id="'+escapeHtml(g.ocorrenciaId)+'" aria-label="Editar deslocamento de '+dataInicio+'" title="Editar último registro da ocorrência">✏️</button>'+
+      '<button class="mini-btn '+(podeDel?"edit":"locked")+'" data-action="editar" data-id="'+escapeHtml(g.ocorrenciaId)+'" '+(podeDel?"":"disabled")+' aria-label="'+(podeDel?("Editar deslocamento de "+dataInicio):bloqueioMsg)+'" title="'+(podeDel?"Editar último registro da ocorrência":bloqueioMsg)+'">✏️</button>'+
       '<button class="mini-btn '+(podeDel?"del":"locked")+'" data-action="excluir" data-id="'+escapeHtml(g.ocorrenciaId)+'" '+
       (podeDel?"":"disabled")+
-      ' aria-label="'+(podeDel?("Excluir deslocamento de "+dataInicio):"Plantão encerrado — exclusão bloqueada")+'" '+
-      'title="'+(podeDel?"Excluir este deslocamento":"Plantão encerrado — exclusão bloqueada")+'">'+(podeDel?"🗑️":"🔒")+'</button>'+
+      ' aria-label="'+(podeDel?("Excluir deslocamento de "+dataInicio):bloqueioMsg)+'" '+
+      'title="'+(podeDel?"Excluir este deslocamento":bloqueioMsg)+'">'+(podeDel?"🗑️":"🔒")+'</button>'+
       '</div></div>'+
       '<div class="ficha-body">'+linhas+'</div>'+
       '<div class="ficha-foot"><span>'+tituloData+'</span><span>KM ROD: <span class="km-em">'+g.kmRodado.toFixed(1)+'</span></span></div>'+
@@ -3324,6 +3443,7 @@ function applyUserPermissions() {
   if ($("tabMensal")) $("tabMensal").hidden = !isAdmin && !perms.abaMensal;
   if ($("btnPDF")) $("btnPDF").style.display = (isAdmin || perms.gerarRelatorio) ? "" : "none";
   if ($("adminBackupArea")) $("adminBackupArea").style.display = isAdmin ? "grid" : "none";
+  updateFinalizarButton();
 
   if (isAdmin) {
     renderUsersList();
@@ -3556,6 +3676,7 @@ function wireEvents(){
   });
 
   $("btnNovo").addEventListener("click",handleNovoDeslocamento);
+  $("btnFinalizar").addEventListener("click",finalizarPlantao);
   $("btnSaida").addEventListener("click",function(){ handleRegistrar("saida"); });
   $("btnChegada").addEventListener("click",function(){ handleRegistrar("chegada"); });
   $("btnBase").addEventListener("click",function(){ handleRegistrar("base"); });
