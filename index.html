@@ -1163,6 +1163,24 @@ function validarSequencia(tipo,ultimoDaOcorrencia){
 }
 
 /* ✅ CORREÇÃO: Lógica do KM para Novo Plantão */
+function sugerirKm(registros,cfg,ocorrenciaId){
+  var itemsAtuais=registros.filter(function(r){ return r.ocorrenciaId===ocorrenciaId; });
+  if(itemsAtuais.length>0){
+    // Demais deslocamentos: último KM registrado NESTE plantão
+    return getUltimoKmChegada(itemsAtuais, veiculoKey(cfg), cfg.kmInicial);
+  }
+  // 1º deslocamento do plantão: KM atualizado no Check List
+  var kmCheck=(state.checklist && state.checklist.kmAbast) ? state.checklist.kmAbast : "";
+  return kmCheck || cfg.kmInicial || "";
+}
+function atualizarKmSugerido(){
+  // Atualiza a sugestão de KM na aba Plantão sem sobrescrever digitação manual
+  var kmRef=sugerirKm(state.registros,state.config,state.currentOcorrenciaId);
+  if(!kmRef) return;
+  if(kmEditada || String(form.km)===String(kmRef)) return;
+  form.km=kmRef;
+  $("fKm").value=kmRef;
+}
 function prepararFormulario(registros,cfg,ocorrenciaId,mes,ano){
   var veiculo=veiculoKey(cfg);
   var base=limparNomeLocal(cfg.unidade.trim())||"BASE";
@@ -1173,15 +1191,9 @@ function prepararFormulario(registros,cfg,ocorrenciaId,mes,ano){
   var itemsAtuais=registros.filter(function(r){ return r.ocorrenciaId===ocorrenciaId; });
   var lastRecordOc = itemsAtuais.length>0 ? itemsAtuais[0] : null;
   
-  var kmRef;
-  if (itemsAtuais.length === 0) {
-    // Se não há registros para esta ocorrência, é um NOVO PLANTÃO.
-    // O KM deve ser o KM Inicial configurado no cabeçalho.
-    kmRef = cfg.kmInicial || "";
-  } else {
-    // Se já há registros, pega o último KM registrado.
-    kmRef = getUltimoKmChegada(registros, veiculo, cfg.kmInicial);
-  }
+  // 1º deslocamento do plantão → KM atualizado no Check List;
+  // demais deslocamentos → último KM registrado neste mesmo plantão.
+  var kmRef = sugerirKm(registros,cfg,ocorrenciaId);
 
   var local = base+" → ";
   if(!lastRecordOc){
@@ -1943,6 +1955,7 @@ function $(id){ return document.getElementById(id); }
 var state={ registros:[], config:Object.assign({},DEFAULT_CONFIG), assinaturaImg:"", currentOcorrenciaId:"", mes:1, ano:2026, checklist:{}, user:null };
 var form={ data:"", hora:"", km:"", local:"" };
 var horaEditada=false; var ultimaHoraAuto="";
+var kmEditada=false;
 var editingRecordId=null;
 var headerCollapsed=false;
 var tab="checklist";
@@ -2075,7 +2088,7 @@ function updateDataBounds(){
 }
 function applyFormValues(f){
   form={ data:f.data, hora:f.hora, km:f.km, local:f.local };
-  ultimaHoraAuto=f.hora; horaEditada=false;
+  ultimaHoraAuto=f.hora; horaEditada=false; kmEditada=false;
   $("fData").value=f.data;
   $("fHora").value=f.hora;
   $("fKm").value=f.km;
@@ -3678,7 +3691,7 @@ function wireEvents(){
 
   $("fData").addEventListener("input",function(e){ form.data=e.target.value; });
   $("fHora").addEventListener("input",function(e){ form.hora=e.target.value; horaEditada=true; setAlert("hora",false); });
-  $("fKm").addEventListener("input",function(e){ form.km=e.target.value; setAlert("km",false); });
+  $("fKm").addEventListener("input",function(e){ form.km=e.target.value; kmEditada=true; setAlert("km",false); });
   
   $("fLocal").addEventListener("input",function(e){ 
     form.local=e.target.value; 
@@ -3846,6 +3859,7 @@ function switchTab(t){
   if(t==="mensal") renderMensal();
   if(t==="checklist") renderChecklist();
   if(t==="usuarios") renderUsersList();
+  if(t==="plantao") atualizarKmSugerido();
   save();
 }
 
